@@ -1,0 +1,28 @@
+apiVersion: sentinel.devops.io/v1alpha1
+kind: RemediationPolicy
+metadata:
+  name: default-policy
+  namespace: sentinel-system
+spec:
+  dryRun: false
+  protectedNamespaces:
+    - kube-system
+    - kube-public
+    - kube-node-lease
+    - sentinel-system
+  allowedActions:
+    - rollback-deployment
+    - scale-up-deployment
+    - bump-memory-limit
+    - rolling-restart
+    - cordon-and-drain-node
+  requireApprovalFor: []
+  minConfidence: 0.65
+  cooldownSeconds: 60
+  maxActionsPerHour: 20
+  maxBlastRadiusReplicas: 10
+  circuitBreakerFailures: 3
+  slo:
+    maxErrorRatePct: 2.0
+    maxP99LatencyMs: 350.0
+    minReadyRatio: 0.80

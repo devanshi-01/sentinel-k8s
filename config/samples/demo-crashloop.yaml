@@ -1,0 +1,19 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: demo-crashloop
+  namespace: default
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: demo-crashloop }
+  template:
+    metadata:
+      labels: { app: demo-crashloop }
+    spec:
+      containers:
+        - name: app
+          image: busybox:1.36
+          command: ["sh", "-c", "echo 'FATAL invalid config: missing env ELASTIC_DSN'; exit 1"]
+          resources:
+            limits: { memory: 64Mi, cpu: 100m }

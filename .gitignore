@@ -1,0 +1,12 @@
+# Compiled binaries
+bin/
+sentinel
+
+# Logs & temp files
+*.log
+*.tmp
+
+# OS / editor artifacts
+.DS_Store
+.vscode/
+.idea/

@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Sentinel — Autonomous Kubernetes Remediation Operator</title>
+<style>
+  :root {
+    --bg: #0b0e14;
+    --panel: #111621;
+    --panel-2: #161c2a;
+    --border: #222b3e;
+    --text: #e6edf7;
+    --muted: #8b9bb4;
+    --accent: #38bdf8;
+    --ok: #22c55e;
+    --warn: #f59e0b;
+    --err: #ef4444;
+    --purple: #a78bfa;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 20px; border-bottom: 1px solid var(--border);
+    background: rgba(17,22,33,0.92); backdrop-filter: blur(8px);
+    position: sticky; top: 0; z-index: 20;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 15px; letter-spacing: -0.01em; }
+  .logo {
+    width: 28px; height: 28px; border-radius: 7px;
+    background: linear-gradient(135deg, #0ea5e9, #6366f1);
+    display: grid; place-items: center; font-weight: 800; color: #fff; font-size: 14px;
+  }
+  .badges { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 600;
+    border: 1px solid var(--border); background: var(--panel-2); color: var(--muted);
+  }
+  .pill.ok { color: #86efac; border-color: rgba(34,197,94,0.35); background: rgba(34,197,94,0.1); }
+  .pill.warn { color: #fcd34d; border-color: rgba(245,158,11,0.35); background: rgba(245,158,11,0.1); }
+  .pill.err { color: #fca5a5; border-color: rgba(239,68,68,0.4); background: rgba(239,68,68,0.12); }
+  .pill.accent { color: #7dd3fc; border-color: rgba(56,189,248,0.35); background: rgba(56,189,248,0.1); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .dot.pulse { animation: pulse 1.8s infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+  main { padding: 16px 20px 28px; max-width: 1480px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .kpi {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px;
+  }
+  .kpi-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .kpi-val { font-size: 24px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+  .chaos-bar {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    background: linear-gradient(90deg, rgba(14,165,233,0.08), rgba(99,102,241,0.06));
+    border: 1px solid rgba(56,189,248,0.22); border-radius: 10px; padding: 10px 14px;
+  }
+  .chaos-bar strong { font-size: 12px; color: #bae6fd; margin-right: 4px; }
+  select, button, input[type="number"] {
+    background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 6px 10px; font-size: 12px; font-family: inherit;
+  }
+  button { cursor: pointer; font-weight: 600; transition: all 0.12s; }
+  button:hover { border-color: var(--accent); color: #fff; }
+  button.primary { background: #0284c7; border-color: #0ea5e9; color: #fff; }
+  button.primary:hover { background: #0369a1; }
+  button.danger { background: rgba(239,68,68,0.16); border-color: rgba(239,68,68,0.45); color: #fca5a5; }
+  button.danger:hover { background: rgba(239,68,68,0.28); }
+  button.success { background: rgba(34,197,94,0.16); border-color: rgba(34,197,94,0.45); color: #86efac; }
+  button.sm { padding: 4px 8px; font-size: 11px; }
+
+  .grid-2 { display: grid; grid-template-columns: 1.35fr 1fr; gap: 14px; }
+  @media (max-width: 1080px) { .grid-2 { grid-template-columns: 1fr; } }
+
+  .panel {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
+    display: flex; flex-direction: column;
+  }
+  .panel-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 14px; border-bottom: 1px solid var(--border); background: rgba(22,28,42,0.5);
+  }
+  .panel-head h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight: 700; }
+  .panel-body { padding: 12px 14px; overflow: auto; }
+
+  .workloads { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+  .wl-card {
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 11px;
+    transition: border-color 0.15s;
+  }
+  .wl-card.bad { border-color: rgba(239,68,68,0.6); box-shadow: 0 0 0 1px rgba(239,68,68,0.15) inset; }
+  .wl-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; margin-bottom: 6px; }
+  .wl-name { font-weight: 600; font-size: 13px; }
+  .wl-ns { font-size: 10px; color: var(--muted); font-family: var(--mono); }
+  .wl-metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 8px; margin-top: 6px; font-size: 11px; font-family: var(--mono); }
+  .wl-m label { color: var(--muted); display: block; font-size: 9px; font-family: sans-serif; text-transform: uppercase; }
+  .bar { height: 4px; background: #0b0e14; border-radius: 99px; overflow: hidden; margin-top: 3px; }
+  .bar > span { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
+  .bar.err > span { background: var(--err); }
+  .bar.warn > span { background: var(--warn); }
+
+  .nodes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .node-chip {
+    display: flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 6px;
+    border: 1px solid var(--border); background: var(--panel-2); font-size: 11px; font-family: var(--mono);
+  }
+  .node-chip.bad { border-color: var(--err); color: #fca5a5; }
+  .node-chip.cordoned { border-color: var(--warn); color: #fcd34d; }
+
+  .inc-list { display: flex; flex-direction: column; gap: 8px; max-height: 440px; overflow-y: auto; }
+  .inc-item {
+    border: 1px solid var(--border); background: var(--panel-2); border-radius: 8px; padding: 10px 12px;
+    cursor: pointer; transition: border-color 0.12s;
+  }
+  .inc-item:hover, .inc-item.selected { border-color: var(--accent); }
+  .inc-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .inc-title { font-weight: 600; font-size: 12.5px; margin-top: 4px; }
+  .inc-meta { display: flex; gap: 10px; font-size: 11px; color: var(--muted); margin-top: 5px; font-family: var(--mono); flex-wrap: wrap; }
+
+  .detail-box { display: flex; flex-direction: column; gap: 12px; }
+  .evidence { display: flex; flex-direction: column; gap: 5px; }
+  .ev-item {
+    display: flex; justify-content: space-between; gap: 8px; padding: 6px 8px;
+    border-radius: 6px; background: var(--bg); border: 1px solid var(--border); font-size: 11.5px;
+  }
+  .ev-src { font-family: var(--mono); font-size: 10px; color: var(--accent); text-transform: uppercase; min-width: 52px; }
+  .timeline { border-left: 2px solid var(--border); padding-left: 12px; display: flex; flex-direction: column; gap: 7px; }
+  .tl-item { font-size: 11.5px; }
+  .tl-time { color: var(--muted); font-family: var(--mono); font-size: 10px; margin-right: 6px; }
+  pre.pm {
+    background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px;
+    font-family: var(--mono); font-size: 11px; white-space: pre-wrap; max-height: 220px; overflow: auto; color: #cbd5e1;
+  }
+
+  .policy-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; align-items: end; }
+  .field { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--muted); }
+  .toggle-row { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 12px; }
+
+  .audit { max-height: 240px; overflow-y: auto; font-family: var(--mono); font-size: 11px; display: flex; flex-direction: column; gap: 4px; }
+  .aud-row { display: flex; gap: 8px; padding: 4px 6px; border-radius: 4px; background: rgba(11,14,20,0.65); }
+  .aud-t { color: var(--muted); min-width: 62px; }
+  .aud-type { min-width: 72px; color: var(--purple); }
+  .aud-ok { color: #86efac; } .aud-blocked { color: #fcd34d; } .aud-fail { color: #fca5a5; }
+  a.metrics-link { color: var(--accent); text-decoration: none; font-size: 11px; font-family: var(--mono); }
+  .empty { color: var(--muted); text-align: center; padding: 28px 10px; font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="logo">S</div>
+    <div>
+      Sentinel
+      <span style="color:var(--muted);font-weight:400;font-size:12px;margin-left:6px">Autonomous K8s Root-Cause &amp; Remediation Operator</span>
+    </div>
+  </div>
+  <div class="badges">
+    <a class="metrics-link" href="/metrics" target="_blank">/metrics</a>
+    <span id="modePill" class="pill accent">mode: --</span>
+    <span id="cbPill" class="pill ok"><span class="dot"></span>Breaker: CLOSED</span>
+    <span id="ssePill" class="pill ok"><span class="dot pulse"></span>Live SSE</span>
+  </div>
+</header>
+
+<main>
+  <section class="kpis">
+    <div class="kpi"><div class="kpi-label">Active Incidents</div><div id="kpiActive" class="kpi-val" style="color:var(--err)">0</div></div>
+    <div class="kpi"><div class="kpi-label">Awaiting Approval</div><div id="kpiApprove" class="kpi-val" style="color:var(--warn)">0</div></div>
+    <div class="kpi"><div class="kpi-label">Auto-Resolved</div><div id="kpiResolved" class="kpi-val" style="color:var(--ok)">0</div></div>
+    <div class="kpi"><div class="kpi-label">Safety Reverts</div><div id="kpiReverted" class="kpi-val" style="color:var(--purple)">0</div></div>
+    <div class="kpi"><div class="kpi-label">Guardrail Blocks</div><div id="kpiSuppressed" class="kpi-val" style="color:var(--muted)">0</div></div>
+    <div class="kpi"><div class="kpi-label">Avg MTTR</div><div id="kpiMTTR" class="kpi-val" style="color:var(--accent)">0.0s</div></div>
+  </section>
+
+  <section id="chaosBar" class="chaos-bar">
+    <strong>Chaos Fault Injector</strong>
+    <select id="injectTarget">
+      <option value="payments/payments-api">payments/payments-api</option>
+      <option value="checkout/cart-service">checkout/cart-service</option>
+      <option value="auth/token-service">auth/token-service</option>
+      <option value="catalog/inventory-api">catalog/inventory-api</option>
+      <option value="search/search-indexer">search/search-indexer</option>
+      <option value="payments/ledger-worker">payments/ledger-worker</option>
+      <option value="kube-system/coredns">kube-system/coredns (PROTECTED)</option>
+    </select>
+    <select id="injectScenario">
+      <option value="bad-rollout">Bad Rollout (5xx spike → rollback)</option>
+      <option value="oom-leak">OOMKill Memory Leak (exit 137 → bump mem)</option>
+      <option value="crash-loop">CrashLoopBackOff (bad config → restart)</option>
+      <option value="image-pull">ImagePullBackOff (missing tag → rollback)</option>
+      <option value="traffic-spike">Traffic Spike 3.4x (CPU sat → scale up)</option>
+      <option value="node-not-ready">Node DiskPressure/NotReady (→ cordon)</option>
+      <option value="deceptive-rollout">Deceptive Rollout (triggers revert!)</option>
+    </select>
+    <button class="danger" onclick="injectFault()">Inject Fault</button>
+    <button onclick="healAll()">Reset Cluster</button>
+    <span style="margin-left:auto;color:var(--muted);font-size:11px">Reconciliation loop evaluates signals every 3s</span>
+  </section>
+
+  <section class="grid-2">
+    <div class="panel">
+      <div class="panel-head">
+        <h2>Cluster Workloads &amp; Nodes</h2>
+        <span id="wlSummary" style="font-size:11px;color:var(--muted)">0 workloads</span>
+      </div>
+      <div class="panel-body">
+        <div id="workloadsGrid" class="workloads"></div>
+        <div id="nodesRow" class="nodes"></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <h2>Incident Stream</h2>
+        <span id="incCount" style="font-size:11px;color:var(--muted)">0 total</span>
+      </div>
+      <div class="panel-body">
+        <div id="incList" class="inc-list"><div class="empty">All SLOs healthy — inject a fault above or wait for auto-chaos.</div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="grid-2">
+    <div class="panel">
+      <div class="panel-head">
+        <h2>Root-Cause Inspector &amp; Postmortem</h2>
+        <span id="selIncId" style="font-family:var(--mono);font-size:11px;color:var(--accent)">none selected</span>
+      </div>
+      <div id="incDetail" class="panel-body"><div class="empty">Click any incident to inspect correlated evidence, timeline, and generated postmortem.</div></div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:14px">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Safety Guardrails Policy</h2>
+          <button class="sm" onclick="resetBreaker()">Reset Breaker</button>
+        </div>
+        <div class="panel-body">
+          <div class="policy-grid">
+            <label class="toggle-row"><input type="checkbox" id="polDryRun" onchange="savePolicy()" /> Dry-Run Mode (observe only)</label>
+            <label class="toggle-row"><input type="checkbox" id="polApproval" onchange="savePolicy()" /> Require Approval for Rollbacks</label>
+            <div class="field">Min Confidence (%) <input type="number" id="polConf" min="10" max="99" value="65" onchange="savePolicy()" /></div>
+            <div class="field">Cooldown (sec) <input type="number" id="polCooldown" min="0" max="300" value="20" onchange="savePolicy()" /></div>
+          </div>
+          <div id="polStatus" style="margin-top:10px;font-size:11px;color:var(--muted);font-family:var(--mono)"></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2>Immutable Audit Trail</h2></div>
+        <div class="panel-body"><div id="auditLog" class="audit"></div></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+const state = { snapshot: null, incidents: [], audit: [], policy: null, stats: {}, selectedId: null, mode: 'simulate' };
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function phaseClass(phase) {
+  if (phase === 'Resolved') return 'ok';
+  if (phase === 'Reverted' || phase === 'Failed' || phase === 'Detected') return 'err';
+  if (phase === 'AwaitingApproval' || phase === 'DryRun' || phase === 'Suppressed') return 'warn';
+  return 'accent';
+}
+
+function fmtTime(iso) {
+  if (!iso) return '--:--:--';
+  return new Date(iso).toLocaleTimeString([], { hour12: false });
+}
+
+async function fetchOverview() {
+  const res = await fetch('/api/overview');
+  const data = await res.json();
+  state.mode = data.mode;
+  state.snapshot = data.snapshot;
+  state.incidents = data.incidents || [];
+  state.audit = data.audit || [];
+  state.policy = data.policy;
+  state.stats = data.stats || {};
+  if (!state.selectedId && state.incidents.length > 0) {
+    state.selectedId = state.incidents[0].id;
+  }
+  render();
+}
+
+function connectSSE() {
+  const es = new EventSource('/api/stream');
+  const pill = document.getElementById('ssePill');
+  es.onopen = () => { pill.className = 'pill ok'; pill.innerHTML = '<span class="dot pulse"></span>Live SSE'; };
+  es.onerror = () => { pill.className = 'pill err'; pill.innerHTML = '<span class="dot"></span>Reconnecting'; };
+  es.addEventListener('snapshot', e => { state.snapshot = JSON.parse(e.data).payload; renderWorkloads(); });
+  es.addEventListener('policy', e => { state.policy = JSON.parse(e.data).payload; renderPolicy(); });
+  es.addEventListener('audit', e => {
+    state.audit.unshift(JSON.parse(e.data).payload);
+    if (state.audit.length > 80) state.audit.pop();
+    renderAudit();
+  });
+  es.addEventListener('incident', e => {
+    const inc = JSON.parse(e.data).payload;
+    const idx = state.incidents.findIndex(x => x.id === inc.id);
+    if (idx >= 0) state.incidents[idx] = inc; else state.incidents.unshift(inc);
+    if (!state.selectedId) state.selectedId = inc.id;
+    recomputeStats();
+    renderIncidents();
+    renderDetail();
+    renderKPIs();
+  });
+}
+
+function recomputeStats() {
+  const st = { active: 0, awaiting: 0, resolved: 0, reverted: 0, suppressed: 0, mttrSum: 0, mttrN: 0 };
+  for (const i of state.incidents) {
+    if (i.phase === 'Resolved') { st.resolved++; if (i.mttrSeconds > 0) { st.mttrSum += i.mttrSeconds; st.mttrN++; } }
+    else if (i.phase === 'Reverted') st.reverted++;
+    else if (i.phase === 'AwaitingApproval') st.awaiting++;
+    else if (i.phase === 'Suppressed' || i.phase === 'DryRun') st.suppressed++;
+    else if (i.phase !== 'Failed') st.active++;
+  }
+  state.stats = { ...st, avgMTTRSeconds: st.mttrN ? st.mttrSum / st.mttrN : 0 };
+}
+
+function render() {
+  document.getElementById('modePill').textContent = 'mode: ' + state.mode;
+  document.getElementById('chaosBar').style.display = state.mode === 'simulate' ? 'flex' : 'none';
+  renderKPIs(); renderWorkloads(); renderIncidents(); renderDetail(); renderPolicy(); renderAudit();
+}
+
+function renderKPIs() {
+  const s = state.stats || {};
+  document.getElementById('kpiActive').textContent = s.active ?? 0;
+  document.getElementById('kpiApprove').textContent = s.awaiting ?? 0;
+  document.getElementById('kpiResolved').textContent = s.resolved ?? 0;
+  document.getElementById('kpiReverted').textContent = s.reverted ?? 0;
+  document.getElementById('kpiSuppressed').textContent = (s.suppressed ?? 0) + (s.dryRun ?? 0);
+  document.getElementById('kpiMTTR').textContent = (s.avgMTTRSeconds ?? 0).toFixed(1) + 's';
+}
+
+function renderWorkloads() {
+  const snap = state.snapshot;
+  if (!snap || !snap.workloads) return;
+  const grid = document.getElementById('workloadsGrid');
+  document.getElementById('wlSummary').textContent = `${snap.workloads.length} workloads`;
+  grid.innerHTML = snap.workloads.map(w => {
+    const m = w.metrics || {};
+    const bad = (m.errorRatePct > 2) || (m.p99LatencyMs > 350) || (w.readyReplicas < w.desiredReplicas);
+    const errCls = m.errorRatePct > 2 ? 'err' : '';
+    const memCls = m.memoryUtilPct > 85 ? 'err' : (m.memoryUtilPct > 70 ? 'warn' : '');
+    const cpuCls = m.cpuUtilPct > 80 ? 'err' : (m.cpuUtilPct > 65 ? 'warn' : '');
+    return `<div class="wl-card ${bad ? 'bad' : ''}">
+      <div class="wl-top">
+        <div>
+          <div class="wl-name">${esc(w.name)}</div>
+          <div class="wl-ns">${esc(w.namespace)} · rev ${w.revision}</div>
+        </div>
+        <span class="pill ${bad ? 'err' : 'ok'}">${w.readyReplicas}/${w.desiredReplicas}</span>
+      </div>
+      <div class="wl-metrics">
+        <div class="wl-m"><label>Error Rate</label>${(m.errorRatePct ?? 0).toFixed(2)}%<div class="bar ${errCls}"><span style="width:${Math.min(100, (m.errorRatePct ?? 0)*3)}%"></span></div></div>
+        <div class="wl-m"><label>P99 Lat</label>${(m.p99LatencyMs ?? 0).toFixed(0)} ms<div class="bar ${m.p99LatencyMs > 350 ? 'err' : ''}"><span style="width:${Math.min(100, (m.p99LatencyMs ?? 0)/10)}%"></span></div></div>
+        <div class="wl-m"><label>CPU</label>${(m.cpuUtilPct ?? 0).toFixed(0)}%<div class="bar ${cpuCls}"><span style="width:${Math.min(100, m.cpuUtilPct ?? 0)}%"></span></div></div>
+        <div class="wl-m"><label>Mem (${w.memoryLimitMB}Mi)</label>${(m.memoryUtilPct ?? 0).toFixed(0)}%<div class="bar ${memCls}"><span style="width:${Math.min(100, m.memoryUtilPct ?? 0)}%"></span></div></div>
+      </div>
+    </div>`;
+  }).join('');
+
+  document.getElementById('nodesRow').innerHTML = (snap.nodes || []).map(n => {
+    const cls = !n.ready ? 'bad' : (n.unschedulable ? 'cordoned' : '');
+    const tag = !n.ready ? 'NotReady' : (n.unschedulable ? 'Cordoned' : 'Ready');
+    return `<div class="node-chip ${cls}"><span class="dot" style="background:${!n.ready?'var(--err)':n.unschedulable?'var(--warn)':'var(--ok)'}"></span>${esc(n.name)} · ${tag}</div>`;
+  }).join('');
+}
+
+function renderIncidents() {
+  const list = document.getElementById('incList');
+  document.getElementById('incCount').textContent = `${state.incidents.length} total`;
+  if (state.incidents.length === 0) {
+    list.innerHTML = '<div class="empty">All SLOs healthy — inject a fault above or wait for auto-chaos.</div>';
+    return;
+  }
+  list.innerHTML = state.incidents.slice(0, 30).map(i => `
+    <div class="inc-item ${state.selectedId === i.id ? 'selected' : ''}" onclick="selectIncident('${esc(i.id)}')">
+      <div class="inc-row">
+        <span class="pill ${phaseClass(i.phase)}">${esc(i.phase)}</span>
+        <span style="font-family:var(--mono);font-size:10.5px;color:var(--muted)">${esc(i.id)} · ${fmtTime(i.detectedAt)}</span>
+      </div>
+      <div class="inc-title">${esc(i.rootCause?.summary || i.title)}</div>
+      <div class="inc-meta">
+        <span>${esc(i.namespace)}/${esc(i.workload)}</span>
+        <span>conf: ${Math.round((i.rootCause?.confidence ?? 0)*100)}%</span>
+        <span>act: ${esc(i.rootCause?.recommendedAction || 'none')}</span>
+        ${i.mttrSeconds ? `<span>MTTR: ${i.mttrSeconds.toFixed(1)}s</span>` : ''}
+      </div>
+    </div>`).join('');
+}
+
+function selectIncident(id) { state.selectedId = id; renderIncidents(); renderDetail(); }
+
+function renderDetail() {
+  const box = document.getElementById('incDetail');
+  const inc = state.incidents.find(x => x.id === state.selectedId);
+  if (!inc) {
+    document.getElementById('selIncId').textContent = 'none selected';
+    box.innerHTML = '<div class="empty">Click any incident to inspect correlated evidence, timeline, and generated postmortem.</div>';
+    return;
+  }
+  document.getElementById('selIncId').textContent = inc.id;
+  const approveHtml = inc.phase === 'AwaitingApproval' ? `
+    <div style="display:flex;gap:8px">
+      <button class="success" onclick="approveInc('${esc(inc.id)}')">Approve ${esc(inc.rootCause?.recommendedAction)}</button>
+      <button class="danger" onclick="rejectInc('${esc(inc.id)}')">Reject</button>
+    </div>` : '';
+  const evHtml = (inc.rootCause?.evidence || []).map(ev => `
+    <div class="ev-item">
+      <span class="ev-src">${esc(ev.source)}</span>
+      <span style="flex:1">${esc(ev.summary)}${ev.detail ? `<br><span style="color:var(--muted);font-family:var(--mono);font-size:10px">${esc(ev.detail)}</span>` : ''}</span>
+      <span style="font-family:var(--mono);color:var(--muted)">+${ev.weight.toFixed(2)}</span>
+    </div>`).join('');
+  const tlHtml = (inc.timeline || []).map(t => `
+    <div class="tl-item"><span class="tl-time">${fmtTime(t.timestamp)}</span><strong>${esc(t.stage)}</strong> — ${esc(t.message)}</div>`).join('');
+  box.innerHTML = `<div class="detail-box">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+      <div><strong style="font-size:14px">${esc(inc.rootCause?.summary)}</strong>
+      <div style="font-size:11px;color:var(--muted);font-family:var(--mono)">category=${esc(inc.rootCause?.category)} · confidence=${Math.round((inc.rootCause?.confidence ?? 0)*100)}% · action=${esc(inc.rootCause?.recommendedAction)}</div></div>
+      <span class="pill ${phaseClass(inc.phase)}">${esc(inc.phase)}</span>
+    </div>
+    ${approveHtml}
+    <div><div class="kpi-label" style="margin-bottom:5px">Correlated Evidence Signals</div><div class="evidence">${evHtml}</div></div>
+    <div><div class="kpi-label" style="margin-bottom:5px">Lifecycle Timeline</div><div class="timeline">${tlHtml}</div></div>
+    ${inc.postmortem ? `<div><div class="kpi-label" style="margin-bottom:5px">Auto-Generated Postmortem</div><pre class="pm">${esc(inc.postmortem)}</pre></div>` : ''}
+  </div>`;
+}
+
+function renderPolicy() {
+  const p = state.policy;
+  if (!p) return;
+  document.getElementById('polDryRun').checked = !!p.spec.dryRun;
+  document.getElementById('polApproval').checked = (p.spec.requireApprovalFor || []).includes('rollback-deployment');
+  document.getElementById('polConf').value = Math.round((p.spec.minConfidence ?? 0.65)*100);
+  document.getElementById('polCooldown').value = p.spec.cooldownSeconds ?? 20;
+  const open = p.status?.circuitBreakerOpen;
+  const cbPill = document.getElementById('cbPill');
+  cbPill.className = 'pill ' + (open ? 'err' : 'ok');
+  cbPill.innerHTML = `<span class="dot"></span>Breaker: ${open ? 'OPEN' : 'CLOSED'}`;
+  document.getElementById('polStatus').textContent =
+    `actionsLastHour=${p.status?.actionsLastHour ?? 0}/${p.spec.maxActionsPerHour} · consecutiveFailures=${p.status?.consecutiveFailures ?? 0}/${p.spec.circuitBreakerFailures} · protected=[${(p.spec.protectedNamespaces||[]).join(', ')}]`;
+}
+
+function renderAudit() {
+  document.getElementById('auditLog').innerHTML = state.audit.slice(0, 40).map(a => `
+    <div class="aud-row">
+      <span class="aud-t">${fmtTime(a.timestamp)}</span>
+      <span class="aud-type">${esc(a.type)}</span>
+      <span class="aud-${esc(a.outcome)}" style="flex:1">${esc(a.message)}</span>
+    </div>`).join('') || '<div class="empty">No events yet.</div>';
+}
+
+async function injectFault() {
+  const [namespace, workload] = document.getElementById('injectTarget').value.split('/');
+  const scenario = document.getElementById('injectScenario').value;
+  await fetch('/api/simulate/inject', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ namespace, workload, scenario }) });
+}
+async function healAll() { await fetch('/api/simulate/heal', { method: 'POST' }); }
+async function approveInc(id) { await fetch(`/api/incidents/${id}/approve`, { method: 'POST' }); }
+async function rejectInc(id) { await fetch(`/api/incidents/${id}/reject`, { method: 'POST' }); }
+async function resetBreaker() { await fetch('/api/circuit-breaker/reset', { method: 'POST' }); }
+async function savePolicy() {
+  const body = {
+    dryRun: document.getElementById('polDryRun').checked,
+    minConfidence: Number(document.getElementById('polConf').value) / 100,
+    cooldownSeconds: Number(document.getElementById('polCooldown').value),
+    requireApprovalFor: document.getElementById('polApproval').checked ? ['rollback-deployment'] : []
+  };
+  await fetch('/api/policy', { method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+}
+
+fetchOverview().then(connectSSE);
+</script>
+</body>
+</html>

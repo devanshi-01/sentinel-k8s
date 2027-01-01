@@ -1,0 +1,39 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: incidentreports.sentinel.devops.io
+spec:
+  group: sentinel.devops.io
+  scope: Namespaced
+  names:
+    plural: incidentreports
+    singular: incidentreport
+    kind: IncidentReport
+    shortNames: [inc, ir]
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - name: Workload
+          type: string
+          jsonPath: .workload
+        - name: Phase
+          type: string
+          jsonPath: .phase
+        - name: Severity
+          type: string
+          jsonPath: .severity
+        - name: Cause
+          type: string
+          jsonPath: .rootCause.category
+        - name: MTTR
+          type: number
+          jsonPath: .mttrSeconds
+        - name: Age
+          type: date
+          jsonPath: .metadata.creationTimestamp
+      schema:
+        openAPIV3Schema:
+          type: object
+          x-kubernetes-preserve-unknown-fields: true

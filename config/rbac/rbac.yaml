@@ -1,0 +1,44 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: sentinel-system
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sentinel-operator
+  namespace: sentinel-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: sentinel-operator-role
+rules:
+  - apiGroups: [""]
+    resources: [pods, pods/log, events, namespaces]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [get, list, watch, patch]
+  - apiGroups: [apps]
+    resources: [deployments, replicasets]
+    verbs: [get, list, watch, patch, update]
+  - apiGroups: [sentinel.devops.io]
+    resources: [remediationpolicies, incidentreports]
+    verbs: [get, list, watch, create, update, patch]
+  - apiGroups: [sentinel.devops.io]
+    resources: [remediationpolicies/status]
+    verbs: [get, update, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: sentinel-operator-binding
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: sentinel-operator-role
+subjects:
+  - kind: ServiceAccount
+    name: sentinel-operator
+    namespace: sentinel-system
